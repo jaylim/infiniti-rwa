@@ -146,7 +146,8 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     /**
      * @notice Moves tracked balance between two identities after a transfer.
      * @dev Callable only by a bound compliance contract. Also reverts here because forced transfers reach this
-     * function without passing `moduleCheck`. Wallets sharing one identity net out before the limit is checked.
+     * function without passing `moduleCheck`. A transfer between two wallets of one identity does not change that
+     * identity's total, so it is never rejected, even if the identity is above a lowered limit.
      * @param _from The sender.
      * @param _to The receiver.
      * @param _value The amount moved, in token base units.
@@ -154,6 +155,9 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     function moduleTransferAction(address _from, address _to, uint256 _value) external override onlyComplianceCall {
         address fromId = _identityOf(msg.sender, _from);
         address toId = _identityOf(msg.sender, _to);
+        if (fromId == toId) {
+            return;
+        }
         _identityBalance[msg.sender][toId] += _value;
         _identityBalance[msg.sender][fromId] -= _value;
         if (_identityBalance[msg.sender][toId] > _maxBalance[msg.sender]) {
@@ -187,22 +191,30 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
 
     /**
      * @notice Checks whether the receiver's identity would stay within the limit.
+     * @dev A transfer between two wallets of one identity is always allowed, because the identity's total does not
+     * change.
+     * @param _from The sender, or the zero address for a mint.
      * @param _to The receiver.
      * @param _value The amount being moved, in token base units.
      * @param _compliance The compliance contract asking.
      * @return True if the movement is allowed.
      */
     function moduleCheck(
-        address /*_from*/,
+        address _from,
         address _to,
         uint256 _value,
         address _compliance
     ) external view override returns (bool) {
+        address toId = _registeredIdentity(_compliance, _to);
+        if (_from != address(0) && toId != address(0) && _registeredIdentity(_compliance, _from) == toId) {
+            return true;
+        }
         uint256 limit = _maxBalance[_compliance];
         if (_value > limit) {
             return false;
         }
-        return _identityBalance[_compliance][_identityOf(_compliance, _to)] + _value <= limit;
+        require(toId != address(0), "identity not found");
+        return _identityBalance[_compliance][toId] + _value <= limit;
     }
 
     /**
@@ -257,8 +269,13 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     }
 
     function _identityOf(address compliance, address wallet) private view returns (address id) {
-        IToken token = IToken(IModularCompliance(compliance).getTokenBound());
-        id = address(token.identityRegistry().identity(wallet));
+        id = _registeredIdentity(compliance, wallet);
         require(id != address(0), "identity not found");
+    }
+
+    /// @dev Returns the zero address for a wallet with no identity, instead of reverting.
+    function _registeredIdentity(address compliance, address wallet) private view returns (address) {
+        IToken token = IToken(IModularCompliance(compliance).getTokenBound());
+        return address(token.identityRegistry().identity(wallet));
     }
 }
