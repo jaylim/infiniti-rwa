@@ -11,18 +11,23 @@ import {AbstractModuleUpgradeable} from "../erc-3643/compliance/modular/modules/
  * @notice Limits how many tokens one investor identity can hold, added up across all of its wallets.
  * @dev One proxy can serve several compliance contracts; each keeps its own limit and balances. The module tracks
  * balances itself, so it cannot bind to a token that already has supply until the compliance owner has preset the
- * existing identity balances and called `presetCompleted`. A limit that was never set is zero, which rejects every
+ * existing identity balances and called `presetCompleted`. That confirmation expires after `PRESET_VALIDITY`, so
+ * each bind to a token with supply needs a recent one. A limit that was never set is zero, which rejects every
  * mint and incoming transfer, so a compliance contract should set the limit as soon as it binds this module.
  */
 contract MaxBalanceModule is AbstractModuleUpgradeable {
+    /// @dev How long a preset confirmation allows binding to a token with supply.
+    uint256 private constant PRESET_VALIDITY = 1 hours;
+
     /// @dev Compliance contract => maximum balance per identity, in token base units.
     mapping(address => uint256) private _maxBalance;
 
     /// @dev Compliance contract => identity => tracked balance, in token base units.
     mapping(address => mapping(address => uint256)) private _identityBalance;
 
-    /// @dev Compliance contract => the owner has confirmed the preset balances are complete.
-    mapping(address => bool) private _presetDone;
+    /// @dev Compliance contract => when the owner last confirmed the preset balances are complete; zero if never.
+    /// Replaces an earlier boolean in the same slot; a stored `true` reads as timestamp 1, which has expired.
+    mapping(address => uint256) private _presetDoneAt;
 
     /**
      * @notice Emitted when a compliance contract sets its limit.
@@ -108,8 +113,8 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     /**
      * @notice Presets several identities' tracked balances before the module is bound, and marks presets complete.
      * @dev Callable only by the compliance owner, while the module is not bound. Allows binding to a token with
-     * supply straight away, without emitting `PresetCompleted`, so send all balances in one batch or preset the rest
-     * before binding. The caller is privileged and chooses the batch size.
+     * supply for the next `PRESET_VALIDITY`, without emitting `PresetCompleted`, so send all balances in one batch or
+     * preset the rest before binding. The caller is privileged and chooses the batch size.
      * @param _compliance The compliance contract.
      * @param _id The investor identities.
      * @param _balance Each identity's balance across all its wallets, in token base units.
@@ -123,17 +128,18 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
         for (uint256 i; i < length; ++i) {
             _preset(_compliance, _id[i], _balance[i]);
         }
-        _presetDone[_compliance] = true;
+        _presetDoneAt[_compliance] = block.timestamp;
     }
 
     /**
      * @notice Confirms the preset balances are complete, which allows binding to a token with supply.
-     * @dev Callable only by the compliance owner.
+     * @dev Callable only by the compliance owner. The confirmation is valid for `PRESET_VALIDITY`; the token must not
+     * move between the balance snapshot and the bind.
      * @param _compliance The compliance contract.
      */
     function presetCompleted(address _compliance) external {
         _requireComplianceOwner(_compliance);
-        _presetDone[_compliance] = true;
+        _presetDoneAt[_compliance] = block.timestamp;
         emit PresetCompleted(_compliance);
     }
 
@@ -212,10 +218,11 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     /**
      * @notice Returns whether a compliance contract can bind this module.
      * @param _compliance The compliance contract.
-     * @return True if presets are confirmed complete or its token has no supply.
+     * @return True if presets were confirmed complete within `PRESET_VALIDITY` or its token has no supply.
      */
     function canComplianceBind(address _compliance) external view override returns (bool) {
-        if (_presetDone[_compliance]) {
+        uint256 presetAt = _presetDoneAt[_compliance];
+        if (presetAt != 0 && block.timestamp <= presetAt + PRESET_VALIDITY) {
             return true;
         }
         return IToken(IModularCompliance(_compliance).getTokenBound()).totalSupply() == 0;
