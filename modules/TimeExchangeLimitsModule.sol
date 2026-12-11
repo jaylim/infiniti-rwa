@@ -152,8 +152,8 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
      * @notice Adds a transfer to the sender's counters when it goes to a tagged exchange.
      * @dev Callable only by a bound compliance contract. An expired window restarts here. Forced transfers reach this
      * function without passing `moduleCheck`, so they count towards the limits without being rejected by them.
-     * Nothing is counted for a sender that is exempt in `moduleCheck` (an agent or a tagged exchange), so no counter
-     * is ever kept under an exempt identity.
+     * Nothing is counted for a sender that is exempt in `moduleCheck` (an agent or a tagged exchange) or that has no
+     * identity, so no counter is ever kept under an exempt identity or the zero address.
      * @param _from The sender.
      * @param _to The receiver.
      * @param _value The amount moved, in token base units.
@@ -165,7 +165,7 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
             return;
         }
         address investorId = address(token.identityRegistry().identity(_from));
-        if (_exchanges[investorId]) {
+        if (investorId == address(0) || _exchanges[investorId]) {
             return;
         }
         Limit[] storage limits = _limits[msg.sender][exchangeId];
@@ -189,6 +189,7 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
 
     /**
      * @notice Checks whether a transfer to a tagged exchange stays within all of its limits.
+     * @dev A sender with no identity cannot send to a tagged exchange; its transfers to other receivers are allowed.
      * @param _from The sender, or the zero address for a mint.
      * @param _to The receiver.
      * @param _value The amount being moved, in token base units.
@@ -212,6 +213,9 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
         address exchangeId = address(token.identityRegistry().identity(_to));
         if (_exchanges[investorId] || !_exchanges[exchangeId]) {
             return true;
+        }
+        if (investorId == address(0)) {
+            return false;
         }
         Limit[] storage limits = _limits[_compliance][exchangeId];
         uint256 length = limits.length;
