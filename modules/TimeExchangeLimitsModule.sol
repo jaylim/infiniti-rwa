@@ -90,6 +90,9 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
      */
     error ONCHAINIDNotTaggedAsExchange(address _exchangeID);
 
+    /// @notice Thrown when tagging the zero address instead of an identity.
+    error ZeroAddress();
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -128,6 +131,9 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
      * @param _exchangeID The exchange identity.
      */
     function addExchangeID(address _exchangeID) external onlyOwner {
+        if (_exchangeID == address(0)) {
+            revert ZeroAddress();
+        }
         if (_exchanges[_exchangeID]) {
             revert ONCHAINIDAlreadyTaggedAsExchange(_exchangeID);
         }

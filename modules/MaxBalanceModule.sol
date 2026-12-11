@@ -77,6 +77,9 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
      */
     error TokenAlreadyBound(address _compliance);
 
+    /// @notice Thrown when presetting a balance for the zero address instead of an identity.
+    error ZeroAddress();
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -251,6 +254,9 @@ contract MaxBalanceModule is AbstractModuleUpgradeable {
     }
 
     function _preset(address compliance, address id, uint256 balance) private {
+        if (id == address(0)) {
+            revert ZeroAddress();
+        }
         _identityBalance[compliance][id] = balance;
         emit IDBalancePreSet(compliance, id, balance);
     }
