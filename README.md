@@ -56,6 +56,14 @@ Each token is made of the contracts below. All of them are in this repository.
 
 The three inactive modules can be switched on later without redeploying the token.
 
+**Switching MaxBalanceModule on.** The module keeps its own balance records and sees token movements only while it is added to the compliance contract. To add it to a token that already has supply:
+
+1. Stop token movements: pause the token and hold agent mints, burns and forced transfers.
+2. Preset every identity's balance and confirm with `presetCompleted`.
+3. Call `addModule` right away. The confirmation expires after one hour.
+
+After `removeModule`, repeat all three steps before adding the module again, even within the hour. Before pointing a token back at a compliance contract it used before, remove MaxBalanceModule from that contract first, then follow the same steps.
+
 ## 5. Token lifecycle
 
 ```
