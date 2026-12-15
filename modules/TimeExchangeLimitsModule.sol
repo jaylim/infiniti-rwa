@@ -93,6 +93,9 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
     /// @notice Thrown when tagging the zero address instead of an identity.
     error ZeroAddress();
 
+    /// @notice Thrown when setting a limit with a window length of zero, which would never add up transfers.
+    error ZeroLimitTime();
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -106,11 +109,14 @@ contract TimeExchangeLimitsModule is AbstractModuleUpgradeable {
     /**
      * @notice Adds a limit for an exchange, or updates the one with the same window length.
      * @dev Callable only by a bound compliance contract. Existing counters keep running. Limits cannot be removed;
-     * set a very high value to relax one.
+     * set a very high value to relax one. The window length must not be zero.
      * @param _exchangeID The exchange identity.
      * @param _limit The window length and maximum amount.
      */
     function setExchangeLimit(address _exchangeID, Limit calldata _limit) external onlyComplianceCall {
+        if (_limit.limitTime == 0) {
+            revert ZeroLimitTime();
+        }
         uint256 position = _limitPosition[msg.sender][_exchangeID][_limit.limitTime];
         if (position == 0) {
             uint256 count = _limits[msg.sender][_exchangeID].length;
